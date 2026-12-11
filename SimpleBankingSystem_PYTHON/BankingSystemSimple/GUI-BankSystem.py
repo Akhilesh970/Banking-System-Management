@@ -1,114 +1,50 @@
 import tkinter as tk
 from tkinter import messagebox
-from time import gmtime, strftime
+from pathlib import Path
+import sqlite3
 
+import bank_storage as storage
 
-def is_number(s):
-    try:
-        float(s)
-        return 1
-    except ValueError:
-        return 0
+ASSETS = Path(__file__).resolve().parent
 
-def check_acc_nmb(num):
-	try:
-		fpin=open(num+".txt",'r')
-	except FileNotFoundError:
-		messagebox.showinfo("Error","Invalid Credentials!\nTry Again!")
-		return 0
-	fpin.close()
-	return 
 
 def home_return(master):
-	master.destroy()
-	Main_Menu()
+    master.destroy()
+    Main_Menu()
 
-def write(master,name,oc,pin):
-	
-	if( (is_number(name)) or (is_number(oc)==0) or (is_number(pin)==0)or name==""):
-		messagebox.showinfo("Error","Invalid Credentials\nPlease try again.")
-		master.destroy()
-		return 
 
-	f1=open("Accnt_Record.txt",'r')
-	accnt_no=int(f1.readline())
-	accnt_no+=1
-	f1.close()
+def write(master, name, opening, pin):
+    name, pin = name.strip(), pin.strip()
+    try:
+        if not name or not pin.isascii() or not pin.isdecimal():
+            raise ValueError("Enter a name and a numeric PIN.")
+        amount = storage.amount_from_text(opening, allow_zero=True)
+        account = storage.create_account(name, pin, amount)
+    except (ValueError, OSError, sqlite3.Error) as error:
+        messagebox.showerror("Account creation failed", str(error), parent=master)
+        return
+    messagebox.showinfo("Account created", f"Your account number is {account}.", parent=master)
+    master.destroy()
 
-	f1=open("Accnt_Record.txt",'w')
-	f1.write(str(accnt_no))
-	f1.close()
 
-	fdet=open(str(accnt_no)+".txt","w")
-	fdet.write(pin+"\n")
-	fdet.write(oc+"\n")
-	fdet.write(str(accnt_no)+"\n")
-	fdet.write(name+"\n")
-	fdet.close()
+def submit_transaction(master, amount, account, multiplier):
+    try:
+        change = multiplier * storage.amount_from_text(amount)
+        storage.apply_transaction(account, change)
+    except (ValueError, sqlite3.Error) as error:
+        messagebox.showerror("Transaction failed", str(error), parent=master)
+        return
+    messagebox.showinfo("Transaction complete", "The balance and history were updated.", parent=master)
+    master.destroy()
 
-	frec=open(str(accnt_no)+"-rec.txt",'w')
-	frec.write("Date                             Credit      Debit     Balance\n")
-	frec.write(str(strftime("[%Y-%m-%d] [%H:%M:%S]  ",gmtime()))+"     "+oc+"              "+oc+"\n")
-	frec.close()
-	
-	messagebox.showinfo("Details","Your Account Number is:"+str(accnt_no))
-	master.destroy()
-	return
 
-def crdt_write(master,amt,accnt,name):
+def crdt_write(master, amount, account, name):
+    submit_transaction(master, amount, account, 1)
 
-	if(is_number(amt)==0):
-		messagebox.showinfo("Error","Invalid Credentials\nPlease try again.")
-		master.destroy()
-		return 
 
-	fdet=open(accnt+".txt",'r')
-	pin=fdet.readline()
-	camt=int(fdet.readline())
-	fdet.close()
-	amti=int(amt)
-	cb=amti+camt
-	fdet=open(accnt+".txt",'w')
-	fdet.write(pin)
-	fdet.write(str(cb)+"\n")
-	fdet.write(accnt+"\n")
-	fdet.write(name+"\n")
-	fdet.close()
-	frec=open(str(accnt)+"-rec.txt",'a+')
-	frec.write(str(strftime("[%Y-%m-%d] [%H:%M:%S]  ",gmtime()))+"     "+str(amti)+"              "+str(cb)+"\n")
-	frec.close()
-	messagebox.showinfo("Operation Successfull!!","Amount Credited Successfully!!")
-	master.destroy()
-	return
+def debit_write(master, amount, account, name):
+    submit_transaction(master, amount, account, -1)
 
-def debit_write(master,amt,accnt,name):
-
-	if(is_number(amt)==0):
-		messagebox.showinfo("Error","Invalid Credentials\nPlease try again.")
-		master.destroy()
-		return 
-			
-	fdet=open(accnt+".txt",'r')
-	pin=fdet.readline()
-	camt=int(fdet.readline())
-	fdet.close()
-	if(int(amt)>camt):
-		messagebox.showinfo("Error!!","You dont have that amount left in your account\nPlease try again.")
-	else:
-		amti=int(amt)
-		cb=camt-amti
-		fdet=open(accnt+".txt",'w')
-		fdet.write(pin)
-		fdet.write(str(cb)+"\n")
-		fdet.write(accnt+"\n")
-		fdet.write(name+"\n")
-		fdet.close()
-		frec=open(str(accnt)+"-rec.txt",'a+')
-		frec.write(str(strftime("[%Y-%m-%d] [%H:%M:%S]  ",gmtime()))+"     "+"              "+str(amti)+"              "+str(cb)+"\n")
-		frec.close()
-		messagebox.showinfo("Operation Successfull!!","Amount Debited Successfully!!")
-		master.destroy()
-		return
 
 def Cr_Amt(accnt,name):
 	creditwn=tk.Tk()
@@ -149,13 +85,7 @@ def De_Amt(accnt,name):
 
 
 def disp_bal(accnt):
-	fdet=open(accnt+".txt",'r')
-	fdet.readline()
-	bal=fdet.readline()
-	fdet.close()
-	messagebox.showinfo("Balance",bal)
-
-
+    messagebox.showinfo("Balance", str(storage.balance_for(accnt)))
 
 
 def disp_tr_hist(accnt):
@@ -173,13 +103,11 @@ def disp_tr_hist(accnt):
 	l1.pack(side="top")
 	fr2=tk.Frame(disp_wn)
 	fr2.pack(side="top")
-	frec=open(accnt+"-rec.txt",'r')
-	for line in frec:
+	for line in storage.history_for(accnt):
 		l=tk.Message(disp_wn,anchor="w",text=line,relief="raised",width=2000)
 		l.pack(side="top")
 	b=tk.Button(disp_wn,text="Quit",relief="raised",command=disp_wn.destroy)
 	b.pack(side="top")
-	frec.close()
 
 def logged_in_menu(accnt,name):
 	rootwn=tk.Tk()
@@ -193,13 +121,13 @@ def logged_in_menu(accnt,name):
 	l_title.pack(side="top")
 	label=tk.Label(text="Logged in as: "+name,relief="raised",bg="black",fg="white",anchor="center",justify="center")
 	label.pack(side="top")
-	img2=tk.PhotoImage(file="credit.gif")
+	img2=tk.PhotoImage(file=str(ASSETS / "credit.gif"))
 	myimg2=img2.subsample(2,2)
-	img3=tk.PhotoImage(file="debit.gif")
+	img3=tk.PhotoImage(file=str(ASSETS / "debit.gif"))
 	myimg3=img3.subsample(2,2)
-	img4=tk.PhotoImage(file="balance1.gif")
+	img4=tk.PhotoImage(file=str(ASSETS / "balance1.gif"))
 	myimg4=img4.subsample(2,2)
-	img5=tk.PhotoImage(file="transaction.gif")
+	img5=tk.PhotoImage(file=str(ASSETS / "transaction.gif"))
 	myimg5=img5.subsample(2,2)
 	b2=tk.Button(image=myimg2,command=lambda: Cr_Amt(accnt,name))
 	b2.image=myimg2
@@ -210,7 +138,7 @@ def logged_in_menu(accnt,name):
 	b5=tk.Button(image=myimg5,command=lambda: disp_tr_hist(accnt))
 	b5.image=myimg5
 	
-	img6=tk.PhotoImage(file="logout.gif")
+	img6=tk.PhotoImage(file=str(ASSETS / "logout.gif"))
 	myimg6=img6.subsample(2,2)
 	b6=tk.Button(image=myimg6,relief="raised",command=lambda: logout(rootwn))
 	b6.image=myimg6
@@ -229,19 +157,17 @@ def logout(master):
 	master.destroy()
 	Main_Menu()
 
-def check_log_in(master,name,acc_num,pin):
-	if(check_acc_nmb(acc_num)==0):
-		master.destroy()
-		Main_Menu()
-		return
-
-	if( (is_number(name))  or (is_number(pin)==0) ):
-		messagebox.showinfo("Error","Invalid Credentials\nPlease try again.")
-		master.destroy()
-		Main_Menu()
-	else:
-		master.destroy()
-		logged_in_menu(acc_num,name)
+def check_log_in(master, name, acc_num, pin):
+    try:
+        valid = storage.authenticate(acc_num.strip(), name.strip(), pin.strip())
+    except sqlite3.Error as error:
+        messagebox.showerror("Login unavailable", str(error), parent=master)
+        return
+    if not valid:
+        messagebox.showerror("Login failed", "Check the account number, name, and PIN.", parent=master)
+        return
+    master.destroy()
+    logged_in_menu(acc_num.strip(), name.strip())
 
 
 def log_in(master):
@@ -316,8 +242,8 @@ def Main_Menu():
 	l_title=tk.Message(text="SIMPLE BANKING\n SYSTEM",relief="raised",width=2000,padx=600,pady=0,fg="white",bg="black",justify="center",anchor="center")
 	l_title.config(font=("Courier","50","bold"))
 	l_title.pack(side="top")
-	imgc1=tk.PhotoImage(file="new.gif")
-	imglo=tk.PhotoImage(file="login.gif")
+	imgc1=tk.PhotoImage(file=str(ASSETS / "new.gif"))
+	imglo=tk.PhotoImage(file=str(ASSETS / "login.gif"))
 	imgc=imgc1.subsample(2,2)
 	imglog=imglo.subsample(2,2)
 
@@ -325,7 +251,7 @@ def Main_Menu():
 	b1.image=imgc
 	b2=tk.Button(image=imglog,command=lambda: log_in(rootwn))
 	b2.image=imglog
-	img6=tk.PhotoImage(file="quit.gif")
+	img6=tk.PhotoImage(file=str(ASSETS / "quit.GIF"))
 	myimg6=img6.subsample(2,2)
 
 	b6=tk.Button(image=myimg6,command=rootwn.destroy)
@@ -336,4 +262,5 @@ def Main_Menu():
 
 	rootwn.mainloop()
 
-Main_Menu()
+if __name__ == "__main__":
+    Main_Menu()
